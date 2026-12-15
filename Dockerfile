@@ -113,9 +113,9 @@ RUN chmod -R a+rX /opt/cellar
 # ---------------------------------------------------------------- runtime
 FROM node:26-bookworm-slim AS runtime
 
-# curl is the healthcheck; xz-utils lets the tool updater unpack ffmpeg builds.
+# curl is the healthcheck; tini is PID 1 (see ENTRYPOINT); xz-utils lets the tool updater unpack ffmpeg builds.
 RUN apt-get update \
-  && apt-get install --no-install-recommends -y ca-certificates curl xz-utils \
+  && apt-get install --no-install-recommends -y ca-certificates curl tini xz-utils \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=tools /opt/cellar /opt/cellar
@@ -157,4 +157,8 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=5 \
   CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
 
+# tini runs as PID 1 and reaps orphans. Child processes (curl, yt-dlp, ffmpeg) that outlive
+# their parent are reparented by the kernel to PID 1; with node as PID 1 nothing
+# ever waited on them and they stayed zombies for the life of the container.
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "server/dist/index.js"]

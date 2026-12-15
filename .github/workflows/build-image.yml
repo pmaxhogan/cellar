@@ -115,6 +115,20 @@ jobs:
           test "$status" = "200"
           docker exec cellar-smoke curl -fsS http://127.0.0.1:8080/api/status
           echo
+          # PID 1 must reap orphans, or every orphaned child stays a zombie for
+          # the life of the container. Orphan a child, then count zombies.
+          pid1="$(docker exec cellar-smoke cat /proc/1/comm)"
+          if [ "$pid1" != "tini" ]; then
+            echo "PID 1 is ${pid1}, not tini"
+            exit 1
+          fi
+          docker exec cellar-smoke sh -c 'sleep 1 & exit 0'
+          sleep 3
+          zombies="$(docker exec cellar-smoke sh -c 'cat /proc/[0-9]*/stat 2>/dev/null' | awk '$3 == "Z"' | wc -l)"
+          if [ "$zombies" -ne 0 ]; then
+            echo "${zombies} zombie process(es) left after an orphaned child exited"
+            exit 1
+          fi
           docker logs cellar-smoke
 
       - name: Tear down the smoke container
